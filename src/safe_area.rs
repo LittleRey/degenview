@@ -40,7 +40,7 @@ pub fn insets(screen: eframe::egui::Rect) -> Option<eframe::egui::SafeAreaInsets
     if left <= 0.5 && top <= 0.5 && right <= 0.5 && bottom <= 0.5 {
         return None;
     }
-    Some(eframe::egui::SafeAreaInsets(eframe::egui::MarginF32 {
+    Some(eframe::egui::SafeAreaInsets(eframe::egui::epaint::MarginF32 {
         left,
         right,
         top,

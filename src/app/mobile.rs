@@ -70,16 +70,14 @@ impl DegenViewApp {
     /// The phone layout, drawn in the root viewport: the page, the two tabs under it, and the
     /// Settings sheet over both while it is open.
     ///
-    /// The room comes from `ctx.content_rect()`, which egui derives from the safe-area insets the
-    /// platform reports (`raw_input_hook` in `lib.rs`): the status bar and the gesture bar are
-    /// outside it, so nothing drawn here can cover them and they stay tappable.
+    /// The room comes from the `Ui` eframe hands over, which already excludes the status bar and
+    /// the gesture bar: egui subtracts the safe-area insets that `raw_input_hook` fills from what
+    /// Android reports (`crate::safe_area`). Nothing drawn here can cover either bar, so both stay
+    /// visible and the status bar stays pullable.
     pub(super) fn ui_phone(&mut self, ui: &mut egui::Ui) {
         let settings_open = self.settings_host.lock().is_ok_and(|host| host.is_open());
         let full = ui.max_rect();
-        // The gesture bar's height is whatever the system said; a device that reports nothing
-        // still gets a strip, since the bar would otherwise sit on the tabs.
-        let bottom_inset = (ui.ctx().content_rect().bottom() - full.bottom()).max(0.0);
-        let bar_height = TAB_BAR_HEIGHT + if bottom_inset > 0.0 { bottom_inset } else { 16.0 };
+        let bar_height = TAB_BAR_HEIGHT;
         let page_rect = egui::Rect::from_min_max(
             full.min,
             egui::pos2(full.right(), full.bottom() - bar_height),
