@@ -177,13 +177,20 @@ impl DegenViewApp {
         }
     }
 
-    /// The chart page: the tab's content, exactly as a desktop window draws it, minus the strip.
+    /// The chart page: the tab's strip along the top, exactly as a desktop window draws it, and
+    /// the tab's content under it.
+    ///
+    /// The strip is the official `tab_bar::panel` with the same `TabBar` a window hands over, so
+    /// the tabs, their reorder, their menus and the Settings button on it are the app's own — not a
+    /// phone-only copy that would drift. On a phone a tap picks a tab, which is what the same hit
+    /// test does with a finger.
     fn phone_chart(&mut self, ui: &mut egui::Ui) {
         let Some(window) = self.phone_window() else {
             empty_page(ui, tr!("No chart open"));
             return;
         };
         let env = self.window_env();
+        self.phone_tab_strip(ui, &env, &window);
         let Some(content) = env.tabs.content(window.active) else {
             empty_page(ui, tr!("No chart open"));
             return;
@@ -206,6 +213,75 @@ impl DegenViewApp {
         ui.push_id(window.active, |ui| {
             show_tab(ui, &env, window.active, &content, chart_info);
         });
+    }
+
+    /// The window's own tab strip, drawn at the top of the page.
+    ///
+    /// It is the same panel a desktop window opens (`tab_bar::panel`), given the same views and the
+    /// same update mark, so everything on it — the tabs, each tab's menu, the drag, the Settings
+    /// button, the links — behaves as it does on a desktop. What it cannot do here is tear a tab
+    /// into a second window: a phone has one surface, so a detach lands back in this strip.
+    fn phone_tab_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: &WindowEnv,
+        window: &crate::model::tab::windows::TabWindow,
+    ) {
+        use crate::ui::window::tab_bar::{self, TabBar, TabView, WindowChoice};
+        let views: Vec<TabView> = window.tabs.iter().filter_map(|id| env.tabs.view(*id)).collect();
+        let others: Vec<WindowChoice> = env
+            .tabs
+            .windows()
+            .snapshot()
+            .into_iter()
+            .filter(|(other, _)| other.id != window.id)
+            .filter_map(|(other, _)| {
+                Some(WindowChoice {
+                    id: other.id,
+                    title: env.tabs.view(other.active)?.title,
+                })
+            })
+            .collect();
+        let update = env.updates.view_for(ui.ctx());
+        let host_drag = env.tabs.windows().drag_view(window.id);
+        let drag = tab_bar::DragView {
+            dragging: host_drag.dragging,
+            incoming: host_drag.incoming.and_then(|(tab, slot, left)| {
+                Some(tab_bar::Incoming {
+                    tab: env.tabs.view(tab)?,
+                    slot,
+                    left,
+                })
+            }),
+        };
+        let output = tab_bar::panel()
+            .show(ui, |ui| {
+                TabBar {
+                    window: window.id,
+                    tabs: &views,
+                    active: window.active,
+                    drag,
+                    other_windows: &others,
+                    quotes: &env.quote_book,
+                    style: env.tabs.titles().style(),
+                    update: Some(&update),
+                }
+                .show(ui)
+            })
+            .inner;
+        let events = output.events;
+        if !events.is_empty() {
+            env.tabs.windows().apply(window.id, events);
+            ui.ctx().request_repaint();
+        }
+        env.tabs.windows().publish_geometry(
+            window.id,
+            ui.input(|input| input.viewport().outer_rect),
+            None,
+            output.strip,
+            output.scroll,
+            crate::model::tab::saved_window::WindowState::Normal,
+        );
     }
 
     /// The watchlist page: the sidebar's own list, filling the page instead of docking to an edge.

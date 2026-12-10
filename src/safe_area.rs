@@ -5,38 +5,31 @@
 //! viewport's rectangle to give `Context::content_rect` — but it cannot ask Android itself, so the
 //! number comes here and is handed over in `eframe::App::raw_input_hook`.
 //!
+//! The NDK is no help: `AndroidApp::content_rect` reports the window's content area, which for an
+//! edge-to-edge window is the whole window, so its difference from the size is zero and the app
+//! paints over the bars. `WindowInsets` is the API that knows, and only Java can read it, so the
+//! shell measures it (`MainActivity.java`) and this reads the numbers back through JNI.
+//!
 //! Only Android answers. Every other platform's windows are already inside their own frame, and the
 //! insets stay empty, which leaves the desktop's root viewport exactly as it was.
 
 /// The room the status bar, the gesture bar, a notch or a rounded corner take, as egui wants it.
 ///
-/// Android reports the content rectangle of its window as four edges (`AndroidApp::content_rect`,
-/// in the window's own pixels); `screen` is the viewport's full rectangle as egui knows it, in
-/// points. The difference between them, on each side, is the inset.
-///
-/// `None` on a platform with none to report, and on Android before the activity exists, so a stale
-/// rectangle is never kept.
+/// `None` on a platform with none to report, and on Android before the shell has measured them (the
+/// first frames of a launch), so a stale rectangle is never kept.
 #[cfg(target_os = "android")]
-pub fn insets(screen: eframe::egui::Rect) -> Option<eframe::egui::SafeAreaInsets> {
-    let app = crate::paths::android_app()?;
-    let content = app.content_rect();
-    let (width, height) = (screen.width(), screen.height());
-    if width < 1.0 || height < 1.0 {
+pub fn insets() -> Option<eframe::egui::SafeAreaInsets> {
+    let (left, top, right, bottom, density) = read_from_shell()?;
+    if density <= 0.0 {
         return None;
     }
-    // The content rectangle is in the window's pixels and `screen` is in points. Android reports a
-    // scale factor, so the two are only the same number at 1x; the ratio below converts either way
-    // and a value that makes no sense is not trusted.
-    let span = (content.right - content.left).max(1) as f32;
-    let scale = if (span - width).abs() <= 2.0 {
-        1.0
-    } else {
-        (span / width).clamp(0.25, 8.0)
-    };
-    let left = (content.left.max(0) as f32 / scale).min(width);
-    let top = (content.top.max(0) as f32 / scale).min(height);
-    let right = (width - content.right.max(0) as f32 / scale).clamp(0.0, width);
-    let bottom = (height - content.bottom.max(0) as f32 / scale).clamp(0.0, height);
+    // The shell measures in physical pixels; egui counts in points.
+    let (left, top, right, bottom) = (
+        left as f32 / density,
+        top as f32 / density,
+        right as f32 / density,
+        bottom as f32 / density,
+    );
     if left <= 0.5 && top <= 0.5 && right <= 0.5 && bottom <= 0.5 {
         return None;
     }
@@ -48,8 +41,39 @@ pub fn insets(screen: eframe::egui::Rect) -> Option<eframe::egui::SafeAreaInsets
     }))
 }
 
+/// The four insets and the display density the shell last measured, in physical pixels.
+///
+/// `None` when the shell cannot be reached, which is what a test or a build without the activity
+/// sees. Any JNI failure answers `None` rather than a guess: a layout that keeps no room is better
+/// than one that keeps the wrong room.
+#[cfg(target_os = "android")]
+fn read_from_shell() -> Option<(i32, i32, i32, i32, f32)> {
+    let app = crate::paths::android_app()?;
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+    // `attach_current_thread` hands the `Env` to a closure rather than returning it (jni 0.22), and
+    // the local frame it opens is popped when the closure returns.
+    vm.attach_current_thread(|env| -> jni::errors::Result<_> {
+        // The activity *is* `MainActivity`, the class the shell's statics live on, so its own class
+        // is the one to ask.
+        let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
+        let class = env.get_object_class(&activity)?;
+
+        let array = env.call_static_method(&class, "readInsets", "()[I", &[])?.l()?;
+        let array = unsafe { jni::objects::JIntArray::from_raw(array.into_raw()) };
+        let mut values = [0i32; 4];
+        env.get_int_array_region(&array, 0, &mut values)?;
+
+        let density = env
+            .call_static_method(&class, "readDensity", "()F", &[])?
+            .f()?;
+
+        Ok((values[0], values[1], values[2], values[3], density))
+    })
+    .ok()
+}
+
 /// Nothing to report: a desktop window's frame already keeps the system's bars out.
 #[cfg(not(target_os = "android"))]
-pub fn insets(_screen: eframe::egui::Rect) -> Option<eframe::egui::SafeAreaInsets> {
+pub fn insets() -> Option<eframe::egui::SafeAreaInsets> {
     None
 }

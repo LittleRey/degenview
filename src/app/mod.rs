@@ -534,9 +534,8 @@ impl eframe::App for DegenViewApp {
     /// Android reports the content rectangle of its window (`AndroidApp::content_rect`); every
     /// other platform leaves the insets empty, so the desktop's root viewport is unchanged.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        // `viewport_rect` is the whole window, status bar and all; the insets are what the window
-        // reports as unavailable, so the difference is what the layout keeps clear.
-        if let Some(insets) = crate::safe_area::insets(ctx.viewport_rect()) {
+        let _ = ctx;
+        if let Some(insets) = crate::safe_area::insets() {
             raw_input.safe_area_insets = Some(insets);
         }
     }

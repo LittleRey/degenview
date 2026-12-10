@@ -177,6 +177,10 @@ eframe = { package = "degenview-eframe", version = "=0.37.4", default-features =
 # folder (`paths::android_dir`); it is already in the tree through eframe and winit.
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "0.6.1", default-features = false }
+# The status bar's room comes from Android's `WindowInsets`, which only Java sees: the shell reads
+# it (`MainActivity.java`) and the library asks for it through JNI (`src/safe_area.rs`). Pinned to
+# the version `android-activity` already builds with, so the tree keeps one copy.
+jni = { version = "0.21", default-features = false }
 eframe = { package = "degenview-eframe", version = "=0.37.4", default-features = false, features = [
     "android-game-activity",
     "clipboard",
