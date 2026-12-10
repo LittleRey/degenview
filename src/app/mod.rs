@@ -207,6 +207,9 @@ pub struct DegenViewApp {
     /// The phone layout's page showing. Kept for the session only: the desktop layout has no use
     /// for it, and a restart is the one way the layout itself changes.
     phone_page: mobile::PhonePage,
+    /// Where the phone's Settings sheet was drawn last frame, so a tap can be told to be on it or
+    /// off it. Empty while the sheet is closed.
+    sheet_rect: egui::Rect,
 }
 
 impl DegenViewApp {
@@ -509,6 +512,7 @@ impl DegenViewApp {
             graphics_prefs,
             ui_mode,
             phone_page: mobile::PhonePage::default(),
+            sheet_rect: egui::Rect::NOTHING,
         }
     }
 }
@@ -520,6 +524,18 @@ impl eframe::App for DegenViewApp {
             [0.0; 4]
         } else {
             egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
+        }
+    }
+
+    /// Tells egui how much of the screen the system's own bars take, which is what
+    /// `Context::content_rect` subtracts from: the phone layout draws inside that, so the status
+    /// bar stays visible and tappable instead of being covered by the app's painting.
+    ///
+    /// Android reports the content rectangle of its window (`AndroidApp::content_rect`); every
+    /// other platform leaves the insets empty, so the desktop's root viewport is unchanged.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(insets) = crate::safe_area::insets(ctx.screen_rect()) {
+            raw_input.safe_area_insets = Some(insets);
         }
     }
 

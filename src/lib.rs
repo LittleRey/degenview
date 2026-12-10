@@ -17,6 +17,7 @@ mod paths;
 mod pine;
 mod pine_studio;
 mod platform;
+mod safe_area;
 mod service;
 mod store;
 mod sync;
@@ -137,9 +138,13 @@ fn run_gui_inner(
                     .with_transparent(ui::window::chrome::rounded_corners())
                     .with_icon(icon.clone());
                 match ui_mode {
-                    // The phone layout draws the page and its three tabs in the root: it is the only
-                    // window there is, so it is the whole screen and it shows.
-                    model::ui_mode::UiMode::Phone => base.with_visible(true).with_fullscreen(true),
+                    // The phone layout draws the page and its two tabs in the root: it is the only
+                    // window there is, so it is the whole screen and it shows. It is *not* asked
+                    // for as fullscreen: a fullscreen window hides the status bar and the gesture
+                    // bar, and then neither can be pulled down — the very space the layout keeps
+                    // clear through `safe_area` would be gone. A normal visible window fills the
+                    // screen on Android anyway, under both bars.
+                    model::ui_mode::UiMode::Phone => base.with_visible(true),
                     // The root is only the coordinator and never shows: `degenview-eframe` leaves a
                     // window the app built hidden hidden (Wayland cannot hide one, so there it never
                     // presents it either).

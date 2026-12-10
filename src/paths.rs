@@ -54,6 +54,14 @@ pub fn set_android_app(app: android_activity::AndroidApp) {
     APP.with(|slot| *slot.borrow_mut() = Some(app));
 }
 
+/// The running `AndroidApp`, for the other things only Android can answer: the window's content
+/// rectangle (`safe_area`) and its size. `None` before `android_main` stored it, and gone with the
+/// activity once it is destroyed.
+#[cfg(target_os = "android")]
+pub fn android_app() -> Option<android_activity::AndroidApp> {
+    APP.with(|slot| slot.borrow().clone())
+}
+
 /// Overrides `cache_dir` (dev runs and manual verification against a scratch directory).
 pub const CACHE_DIR_ENV: &str = "DEGENVIEW_CACHE_DIR";
 

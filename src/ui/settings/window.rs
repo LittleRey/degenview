@@ -483,10 +483,9 @@ pub fn show_page(
     form_inputs: &FormInputs,
 ) -> Vec<SettingsAction> {
     let mut actions = Vec::new();
-    let full = ui.ctx().content_rect();
-    ui.ctx()
-        .layer_painter(egui::LayerId::background())
-        .rect_filled(full, 0.0, kit::window());
+    // The room this `Ui` was given, not the whole screen: the phone lays the page out inside its
+    // own sheet, and painting the background over everything would cover the tab bar under it.
+    let full = ui.max_rect();
     let mut page = ui.new_child(egui::UiBuilder::new().max_rect(full));
     // The sections the sidebar lists, as one pull-down across the top of the page.
     let mut top = page.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
