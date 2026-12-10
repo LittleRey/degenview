@@ -12865,10 +12865,6 @@ msgstr "Reiniciar con el código nuevo"
 msgid "Restart to Update"
 msgstr "Reiniciar para actualizar"
 
-#: src/ui/settings/window.rs
-msgid "Restart to change the language?"
-msgstr "¿Reiniciar para cambiar el idioma?"
-
 #: src/app/window.rs
 msgid "Restart to finish updating?"
 msgstr "¿Reiniciar para terminar la actualización?"

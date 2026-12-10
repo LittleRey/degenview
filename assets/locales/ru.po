@@ -13724,10 +13724,6 @@ msgstr "Перезапустить на новом коде"
 msgid "Restart to Update"
 msgstr "Перезапустить для обновления"
 
-#: src/ui/settings/window.rs
-msgid "Restart to change the language?"
-msgstr "Перезапустить для смены языка?"
-
 #: src/app/window.rs
 msgid "Restart to finish updating?"
 msgstr "Перезапустить для завершения обновления?"

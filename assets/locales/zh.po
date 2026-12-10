@@ -12814,10 +12814,6 @@ msgstr "用新代码重新开始"
 msgid "Restart to Update"
 msgstr "重新启动以更新"
 
-#: src/ui/settings/window.rs
-msgid "Restart to change the language?"
-msgstr "重新启动以更改语言？"
-
 #: src/app/window.rs
 msgid "Restart to finish updating?"
 msgstr "重新启动以完成更新？"

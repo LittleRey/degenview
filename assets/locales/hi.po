@@ -13828,10 +13828,6 @@ msgstr "नए कोड पर फिर शुरू करें"
 msgid "Restart to Update"
 msgstr "अपडेट के लिए रीस्टार्ट करें"
 
-#: src/ui/settings/window.rs
-msgid "Restart to change the language?"
-msgstr "भाषा बदलने के लिए रीस्टार्ट करें?"
-
 #: src/app/window.rs
 msgid "Restart to finish updating?"
 msgstr "अपडेट पूरा करने के लिए रीस्टार्ट करें?"

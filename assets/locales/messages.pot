@@ -14883,10 +14883,6 @@ msgstr ""
 msgid "Restart to apply the change?"
 msgstr ""
 
-#: src/ui/settings/window.rs
-msgid "Restart to change the language?"
-msgstr ""
-
 #: src/app/window.rs
 msgid "Restart to finish updating?"
 msgstr ""
