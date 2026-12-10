@@ -1,0 +1,59 @@
+// The phone app's shell: a single Activity whose whole content is the Rust library's surface.
+// The plugin's version is declared once, in the root build file.
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "es.nico.degenview"
+    compileSdk = 35
+
+    // The NDK the workflow installs; keep the two in step (`.github/workflows/android.yml`).
+    ndkVersion = "27.2.12479018"
+
+    defaultConfig {
+        applicationId = "es.nico.degenview"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = providers.gradleProperty("degenviewVersion").getOrElse("0.6.0")
+
+        ndk {
+            // The two CPUs cargo builds for in the workflow. x86_64 is left out: it would double
+            // the build time to serve emulators, and a phone is what this is for.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    buildTypes {
+        release {
+            // Nothing is shrunk: the Rust library is one symbol table the shell loads, and R8 has
+            // nothing to remove from it.
+            isMinifyEnabled = false
+        }
+    }
+
+    // The Rust library is put in `jniLibs` by `cargo ndk` before Gradle runs, so there is no
+    // external native build here: Gradle only packages what cargo produced.
+    sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+
+    packaging {
+        jniLibs {
+            // The library is loaded by name; compressing it only slows the first start.
+            useLegacyPackaging = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // `GameActivity` is what `android-game-activity` builds its event loop around. Its AAR carries
+    // no resources and its POM no dependencies, yet the class extends `AppCompatActivity`: the
+    // theme has to be an AppCompat one, so AppCompat is named here rather than left to chance.
+    implementation("androidx.games:games-activity:3.0.5")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+}

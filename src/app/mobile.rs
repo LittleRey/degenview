@@ -1,0 +1,392 @@
+//! The phone layout: one full-screen page above three tabs.
+//!
+//! The desktop draws a tab strip at the top of each window and gives every tab a native window of
+//! its own. A phone has one surface and a thumb at the bottom, so the same tabs become three fixed
+//! pages and the page above them is the whole app. Everything inside a page is the desktop's own
+//! code: the chart page is `show_tab`, the watchlist page is the sidebar's list, and the settings
+//! page is the Settings window's page body.
+
+use super::DegenViewApp;
+use super::tabs::show_tab;
+use super::window::WindowEnv;
+use crate::i18n::tr;
+use crate::ui::icons::{self, Icon};
+use crate::ui::{kit, theme};
+use eframe::egui;
+
+/// Which page the big area shows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum PhonePage {
+    Watchlist,
+    #[default]
+    Chart,
+    Settings,
+}
+
+impl PhonePage {
+    pub(super) const ALL: [Self; 3] = [Self::Watchlist, Self::Chart, Self::Settings];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Watchlist => tr!("Watchlist"),
+            Self::Chart => tr!("Chart"),
+            Self::Settings => tr!("Settings"),
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Watchlist => Icon::List,
+            Self::Chart => Icon::ChartLine,
+            Self::Settings => Icon::Gear,
+        }
+    }
+}
+
+/// Height of the tab bar, not counting the strip kept clear for the system's own bar.
+const TAB_BAR_HEIGHT: f32 = 52.0;
+/// Room under the bar for the gesture bar or the on-screen buttons, so neither covers a tab.
+const SAFE_AREA_BOTTOM: f32 = 24.0;
+
+impl DegenViewApp {
+    /// Whether this launch draws the phone layout.
+    pub(super) fn is_phone(&self) -> bool {
+        self.ui_mode.is_phone()
+    }
+
+    /// Nothing to ask egui for: the root viewport is the whole app here, so there is no window per
+    /// tab and none for Settings. The desktop's `sync_viewports` and its two siblings would create
+    /// exactly those.
+    pub(super) fn sync_phone_viewports(&self, _ctx: &egui::Context) {}
+
+    /// The phone layout, drawn in the root viewport: the page, then the three tabs under it.
+    pub(super) fn ui_phone(&mut self, ctx: &egui::Context) {
+        // Settings opens from the menu, the strip's button or Ctrl+, all of which reach
+        // `open_settings`. On the phone that is the Settings page coming forward, not a window.
+        if self.phone_page != PhonePage::Settings
+            && self.settings_host.lock().is_ok_and(|host| host.is_open())
+        {
+            self.phone_page = PhonePage::Settings;
+        }
+        let page = self.phone_page;
+        // The Settings host draws nothing while it thinks it is closed, and on the phone it is not
+        // a window that opens and closes: it is this page, so the flag follows the page.
+        if let Ok(mut host) = self.settings_host.lock() {
+            host.set_open(page == PhonePage::Settings);
+        }
+        egui::TopBottomPanel::bottom("phone-tabs")
+            .exact_height(TAB_BAR_HEIGHT + SAFE_AREA_BOTTOM)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::chrome())
+                    .inner_margin(egui::Margin::ZERO),
+            )
+            .show(ctx, |ui| self.phone_tabs(ui));
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::background())
+                    .inner_margin(egui::Margin::ZERO),
+            )
+            .show(ctx, |ui| match page {
+                PhonePage::Watchlist => self.phone_watchlist(ui),
+                PhonePage::Chart => self.phone_chart(ui),
+                PhonePage::Settings => self.phone_settings(ui),
+            });
+    }
+
+    /// The three tabs. A tap picks the page; the bar keeps its height whatever the page.
+    fn phone_tabs(&mut self, ui: &mut egui::Ui) {
+        let bar = egui::Rect::from_min_size(
+            ui.max_rect().min,
+            egui::vec2(ui.available_width(), TAB_BAR_HEIGHT),
+        );
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+        let width = bar.width() / PhonePage::ALL.len() as f32;
+        for (index, page) in PhonePage::ALL.into_iter().enumerate() {
+            let cell = egui::Rect::from_min_size(
+                egui::pos2(bar.left() + index as f32 * width, bar.top()),
+                egui::vec2(width, bar.height()),
+            );
+            let selected = self.phone_page == page;
+            let response = child
+                .interact(cell, egui::Id::new(("phone-tab", index)), egui::Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let response =
+                crate::ui::accessibility::label_as(response, egui::Role::RadioButton, page.label());
+            if response.clicked() {
+                self.phone_page = page;
+            }
+            paint_tab(
+                child.painter(),
+                cell,
+                page,
+                selected,
+                response.hovered() || response.is_pointer_button_down_on(),
+            );
+        }
+    }
+
+    /// The window the phone layout draws. There is one, so this is the focused one or, before
+    /// anything has taken focus, the first.
+    fn phone_window(&self) -> Option<crate::model::tab::windows::WindowId> {
+        self.tabs
+            .windows()
+            .focused_window()
+            .or_else(|| self.tabs.windows().snapshot().first().map(|(window, _)| window.id))
+    }
+
+    /// Everything a tab's content needs; the same set a desktop window is handed.
+    pub(super) fn window_env(&self) -> WindowEnv {
+        WindowEnv {
+            tabs: self.tabs.shared().clone(),
+            portfolio_host: std::sync::Arc::clone(&self.portfolio),
+            card_env: self.card_env.clone(),
+            paper_host: std::sync::Arc::clone(&self.paper),
+            trading_hub: std::sync::Arc::clone(&self.trading_hub),
+            alert_host: std::sync::Arc::clone(self.alerts.host()),
+            alert_fx: self.alerts.fx_shared().clone(),
+            app_actions: std::sync::Arc::clone(&self.actions),
+            session_save_error: self.session.error().clone(),
+            updates: self.updates.clone(),
+            setup: self.setup.clone(),
+            snapshots: self.snapshots.clone(),
+            liquidations: self.liquidations.clone(),
+            fundamentals: self.fundamentals.clone(),
+            taker_flow: self.taker_flow.clone(),
+            depth: self.depth.clone(),
+            mcp_questions: self.mcp.questions().clone(),
+            quote_book: self.quote_book.clone(),
+        }
+    }
+
+    /// The chart page: the tab's content, exactly as a desktop window draws it, minus the strip.
+    fn phone_chart(&mut self, ui: &mut egui::Ui) {
+        let Some(window) = self.phone_window() else {
+            empty_page(ui, tr!("No chart open"));
+            return;
+        };
+        let env = self.window_env();
+        let Some(content) = env.tabs.content(window.active) else {
+            empty_page(ui, tr!("No chart open"));
+            return;
+        };
+        let chart_info = self.focused_pine_target().map(|target| crate::pine_studio::ChartInfo {
+            on: target.on,
+            title: target
+                .instrument
+                .source
+                .display_symbol(&target.instrument.symbol),
+            source_name: target
+                .instrument
+                .source
+                .name_beside(&target.instrument.symbol)
+                .to_owned(),
+            timeframe: target.timeframe.interval().to_owned(),
+            symbol_key: target.symbol_key,
+            instances: target.instances,
+        });
+        ui.push_id(window.active, |ui| {
+            show_tab(ui, &env, window.active, &content, chart_info);
+        });
+    }
+
+    /// The watchlist page: the sidebar's own list, filling the page instead of docking to an edge.
+    fn phone_watchlist(&mut self, ui: &mut egui::Ui) {
+        let Some(window) = self.phone_window() else {
+            empty_page(ui, tr!("No watchlist open"));
+            return;
+        };
+        let env = self.window_env();
+        let Some(content) = env.tabs.content(window.active) else {
+            empty_page(ui, tr!("No watchlist open"));
+            return;
+        };
+        let Ok(mut content) = content.lock() else {
+            return;
+        };
+        // The list lives on a chart tab, where its quotes and its "open in a new tab" request are.
+        let super::tabs::TabContent::Chart(workspace) = &mut *content else {
+            drop(content);
+            empty_page(ui, tr!("Open a chart to see its watchlist"));
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        workspace.show_watchlist_page(ui, &ctx);
+    }
+
+    /// The settings page: the Settings window's own page body, filling the page.
+    fn phone_settings(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let handles = self.settings_handles();
+        let Ok(mut host) = handles.host.lock() else {
+            return;
+        };
+        let Ok(store) = handles.store.lock() else {
+            return;
+        };
+        let (notifications, health, alerts) = match handles.alert_host.lock() {
+            Ok(alert) => (
+                alert.settings().clone(),
+                alert.health().clone(),
+                alert.snapshot().alerts.clone(),
+            ),
+            Err(_) => (
+                crate::model::alert::AlertNotificationSettings::default(),
+                crate::model::alert::AlertRuntimeHealth::default(),
+                Vec::new(),
+            ),
+        };
+        let subscriptions = store.pine_subscriptions_cached();
+        let reference_count = |id| {
+            alerts
+                .iter()
+                .filter(|alert| alert.webhook_endpoint_ids.contains(&id))
+                .count()
+                + subscriptions
+                    .iter()
+                    .filter(|subscription| subscription.webhook_endpoint_ids.contains(&id))
+                    .count()
+        };
+        let now = super::now_ms();
+        let mcp = {
+            let Ok(mcp) = handles.mcp_host.lock() else {
+                return;
+            };
+            (
+                mcp.status(),
+                mcp.settings().clone(),
+                mcp.clients(),
+                mcp.global_permissions(),
+                mcp.fresh_token().cloned(),
+                mcp.load_error().map(str::to_owned),
+                mcp.notice().map(str::to_owned),
+                mcp.can_reset(),
+                mcp.activity(),
+                mcp.activity_unreadable(),
+                mcp.tls_fingerprint().map(str::to_owned),
+            )
+        };
+        let mcp_input = crate::ui::settings::mcp::McpSettingsInput {
+            status: &mcp.0,
+            settings: &mcp.1,
+            clients: &mcp.2,
+            global: &mcp.3,
+            fresh_token: mcp
+                .4
+                .as_ref()
+                .map(|fresh| (fresh.client_name.as_str(), fresh.token.as_str())),
+            load_error: mcp.5.as_deref(),
+            can_reset: mcp.7,
+            notice: mcp.6.as_deref(),
+            activity: &mcp.8,
+            activity_unreadable: mcp.9,
+            tls_fingerprint: mcp.10.as_deref(),
+            now_ms: now,
+            utc_offset_secs: crate::service::system::timezone::local_utc_offset_secs(now),
+        };
+        let actions = host.show(
+            &ctx,
+            |state, forms, input, form_inputs| {
+                // The phone has no room for the window's 224-point sidebar, so the page fills the
+                // screen and is entered from the page's own list of sections.
+                crate::ui::settings::window::show_page(ui, state, forms, input, form_inputs)
+            },
+            &store,
+            &notifications,
+            &health,
+            mcp_input,
+            &handles.updates,
+            &handles.sync,
+            &handles.trading_hub,
+            now,
+            &reference_count,
+        );
+        // The page has drawn; its actions are carried out with the same locks released, since one
+        // of them may write through the store.
+        drop(store);
+        drop(host);
+        let Ok(store) = handles.store.lock() else {
+            return;
+        };
+        let env = super::window::SettingsActionEnv {
+            mcp_host: &handles.mcp_host,
+            pine_host: &handles.pine_host,
+            store: &store,
+            registration: &handles.registration,
+            app_actions: &handles.app_actions,
+            alerts: &alerts,
+            subscriptions: &subscriptions,
+        };
+        super::window::apply_settings_host_actions(&env, actions, &ctx, now);
+    }
+}
+
+/// A page with nothing to show: the words, centred, in the page's own colours.
+fn empty_page(ui: &mut egui::Ui, message: &str) {
+    ui.centered_and_justified(|ui| {
+        ui.add(egui::Label::new(kit::text(
+            message,
+            kit::size::BODY,
+            kit::REGULAR,
+            theme::text_secondary(),
+        )));
+    });
+}
+
+/// One tab: its icon over its name, tinted by whether it is the page showing.
+fn paint_tab(
+    painter: &egui::Painter,
+    cell: egui::Rect,
+    page: PhonePage,
+    selected: bool,
+    hovered: bool,
+) {
+    if selected || hovered {
+        let fill = if selected {
+            theme::selected_tint(false)
+        } else {
+            kit::primary(0.05)
+        };
+        painter.rect_filled(cell.shrink2(egui::vec2(6.0, 6.0)), 10.0, fill);
+    }
+    let tint = if selected {
+        theme::text_primary()
+    } else {
+        theme::text_secondary()
+    };
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(cell.center().x, cell.top() + 20.0),
+        egui::vec2(18.0, 18.0),
+    );
+    icons::paint(painter, icon_rect, page.icon(), tint);
+    painter.text(
+        egui::pos2(cell.center().x, cell.top() + 38.0),
+        egui::Align2::CENTER_CENTER,
+        page.label(),
+        egui::FontId::proportional(kit::size::CAPTION),
+        tint,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_three_tabs_are_the_three_pages() {
+        assert_eq!(
+            PhonePage::ALL,
+            [PhonePage::Watchlist, PhonePage::Chart, PhonePage::Settings]
+        );
+        assert_eq!(PhonePage::default(), PhonePage::Chart);
+    }
+
+    #[test]
+    fn every_page_has_a_label() {
+        for page in PhonePage::ALL {
+            assert!(!page.label().is_empty());
+        }
+    }
+}
