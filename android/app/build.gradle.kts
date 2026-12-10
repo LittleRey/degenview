@@ -60,4 +60,17 @@ dependencies {
     // theme has to be an AppCompat one, so AppCompat is named here rather than left to chance.
     implementation("androidx.games:games-activity:3.0.5")
     implementation("androidx.appcompat:appcompat:1.7.0")
+
+    // Kotlin's standard library folded its jdk7 and jdk8 modules into the main one in 1.8. Two
+    // dependencies here bring different generations of it (games-activity 1.8.22, appcompat's
+    // resources 1.6.21), whose classes are then found twice. Both names are pointed at the newer
+    // library, whose own copies cover what the old modules held.
+    configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.jetbrains.kotlin" && requested.name.startsWith("kotlin-stdlib")) {
+                useVersion("1.8.22")
+                because("one kotlin-stdlib in the APK; 1.8 merged the jdk7 and jdk8 modules into it")
+            }
+        }
+    }
 }
