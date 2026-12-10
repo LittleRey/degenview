@@ -588,7 +588,7 @@ impl eframe::App for DegenViewApp {
         if self.is_phone() {
             // The root viewport is the app here, so the page is drawn in it rather than asked for
             // as a window of its own.
-            self.ui_phone(&ctx);
+            self.ui_phone(ui);
             self.tick_alerts();
             self.alerts.show_banner(&ctx, now_ms());
             return;

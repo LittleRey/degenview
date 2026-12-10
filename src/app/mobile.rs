@@ -60,7 +60,7 @@ impl DegenViewApp {
     pub(super) fn sync_phone_viewports(&self, _ctx: &egui::Context) {}
 
     /// The phone layout, drawn in the root viewport: the page, then the three tabs under it.
-    pub(super) fn ui_phone(&mut self, ctx: &egui::Context) {
+    pub(super) fn ui_phone(&mut self, ui: &mut egui::Ui) {
         // Settings opens from the menu, the strip's button or Ctrl+, all of which reach
         // `open_settings`. On the phone that is the Settings page coming forward, not a window.
         if self.phone_page != PhonePage::Settings
@@ -74,33 +74,28 @@ impl DegenViewApp {
         if let Ok(mut host) = self.settings_host.lock() {
             host.set_open(page == PhonePage::Settings);
         }
-        // The whole screen, split in two: the tabs at the bottom, the page above them. Both are
-        // panels of the root `Ui`, which eframe hands to `App::update`.
-        let full = ctx.content_rect();
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::background())
-                    .inner_margin(egui::Margin::ZERO),
-            )
-            .show(ctx, |ui| {
-                let page_rect = egui::Rect::from_min_max(
-                    full.min,
-                    egui::pos2(full.right(), full.bottom() - TAB_BAR_HEIGHT - SAFE_AREA_BOTTOM),
-                );
-                let mut page_ui = ui.new_child(egui::UiBuilder::new().max_rect(page_rect));
-                match page {
-                    PhonePage::Watchlist => self.phone_watchlist(&mut page_ui),
-                    PhonePage::Chart => self.phone_chart(&mut page_ui),
-                    PhonePage::Settings => self.phone_settings(&mut page_ui),
-                }
-                let bar = egui::Rect::from_min_size(
-                    egui::pos2(full.left(), page_rect.bottom()),
-                    egui::vec2(full.width(), TAB_BAR_HEIGHT + SAFE_AREA_BOTTOM),
-                );
-                let mut bar_ui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
-                self.phone_tabs(&mut bar_ui);
-            });
+        // The room the root `Ui` was given, split in two: the page, and the tabs under it with a
+        // strip kept clear for the system's own bar.
+        let full = ui.max_rect();
+        let page_rect = egui::Rect::from_min_max(
+            full.min,
+            egui::pos2(full.right(), full.bottom() - TAB_BAR_HEIGHT - SAFE_AREA_BOTTOM),
+        );
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(full.left(), page_rect.bottom()),
+            egui::vec2(full.width(), TAB_BAR_HEIGHT + SAFE_AREA_BOTTOM),
+        );
+        ui.painter()
+            .rect_filled(full, 0.0, theme::background());
+        ui.painter().rect_filled(bar, 0.0, theme::chrome());
+        let mut page_ui = ui.new_child(egui::UiBuilder::new().max_rect(page_rect));
+        match page {
+            PhonePage::Watchlist => self.phone_watchlist(&mut page_ui),
+            PhonePage::Chart => self.phone_chart(&mut page_ui),
+            PhonePage::Settings => self.phone_settings(&mut page_ui),
+        }
+        let mut bar_ui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+        self.phone_tabs(&mut bar_ui);
     }
 
     /// The three tabs. A tap picks the page; the bar keeps its height whatever the page.
