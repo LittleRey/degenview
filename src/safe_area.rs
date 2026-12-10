@@ -49,25 +49,36 @@ pub fn insets() -> Option<eframe::egui::SafeAreaInsets> {
 #[cfg(target_os = "android")]
 fn read_from_shell() -> Option<(i32, i32, i32, i32, f32)> {
     let app = crate::paths::android_app()?;
-    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
-    // `attach_current_thread` hands the `Env` to a closure rather than returning it (jni 0.22), and
-    // the local frame it opens is popped when the closure returns.
+    // `JavaVM::from_raw` answers the VM itself, not a `Result` (jni 0.22).
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    // `attach_current_thread` hands the `Env` to a closure rather than returning it, and the local
+    // frame it opens is popped when the closure returns.
     vm.attach_current_thread(|env| -> jni::errors::Result<_> {
         // The activity *is* `MainActivity`, the class the shell's statics live on, so its own class
-        // is the one to ask.
-        let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
+        // is the one to ask. A raw reference has to name the `Env` it came from (jni 0.22).
+        let activity =
+            unsafe { jni::objects::JObject::from_raw(env, app.activity_as_ptr().cast()) };
         let class = env.get_object_class(&activity)?;
 
-        let array = env.call_static_method(&class, "readInsets", "()[I", &[])?.l()?;
-        let array = unsafe { jni::objects::JIntArray::from_raw(array.into_raw()) };
-        let mut values = [0i32; 4];
-        env.get_int_array_region(&array, 0, &mut values)?;
-
+        // One getter per number: an `int[]` would need the array unwrapped through a raw reference
+        // for no gain, and `i32` is what JNI's `int` already is.
+        let left = env
+            .call_static_method(&class, jni::jni_str!("getInsetLeft"), jni::jni_sig!("()I"), &[])?
+            .i()?;
+        let top = env
+            .call_static_method(&class, jni::jni_str!("getInsetTop"), jni::jni_sig!("()I"), &[])?
+            .i()?;
+        let right = env
+            .call_static_method(&class, jni::jni_str!("getInsetRight"), jni::jni_sig!("()I"), &[])?
+            .i()?;
+        let bottom = env
+            .call_static_method(&class, jni::jni_str!("getInsetBottom"), jni::jni_sig!("()I"), &[])?
+            .i()?;
         let density = env
-            .call_static_method(&class, "readDensity", "()F", &[])?
+            .call_static_method(&class, jni::jni_str!("getDensity"), jni::jni_sig!("()F"), &[])?
             .f()?;
 
-        Ok((values[0], values[1], values[2], values[3], density))
+        Ok((left, top, right, bottom, density))
     })
     .ok()
 }
