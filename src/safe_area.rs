@@ -88,3 +88,25 @@ fn read_from_shell() -> Option<(i32, i32, i32, i32, f32)> {
 pub fn insets() -> Option<eframe::egui::SafeAreaInsets> {
     None
 }
+
+/// The top and bottom room the system's bars take, in points, for the phone layout to place itself
+/// around: the status bar above, the gesture bar below.
+///
+/// `(0.0, 0.0)` on a platform without them, and on Android before the shell has measured them, so a
+/// layout that asks always gets a usable pair rather than an `Option` to unwrap at each use.
+#[cfg(target_os = "android")]
+pub fn phone_insets() -> (f32, f32) {
+    match read_from_shell() {
+        Some((_, top, _, bottom, density)) if density > 0.0 => (
+            (top as f32 / density).max(0.0),
+            (bottom as f32 / density).max(0.0),
+        ),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// Nothing to place around: a desktop window's frame already keeps the system's bars out.
+#[cfg(not(target_os = "android"))]
+pub fn phone_insets() -> (f32, f32) {
+    (0.0, 0.0)
+}

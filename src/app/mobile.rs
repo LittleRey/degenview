@@ -70,26 +70,53 @@ impl DegenViewApp {
     /// The phone layout, drawn in the root viewport: the page, the two tabs under it, and the
     /// Settings sheet over both while it is open.
     ///
-    /// The room comes from the `Ui` eframe hands over, which already excludes the status bar and
-    /// the gesture bar: egui subtracts the safe-area insets that `raw_input_hook` fills from what
-    /// Android reports (`crate::safe_area`). Nothing drawn here can cover either bar, so both stay
-    /// visible and the status bar stays pullable.
+    /// The status bar sits over the top of this. egui hands the root `Ui` the whole window
+    /// (`Context::viewport_rect`), not the safe part of it, so the app does paint under the status
+    /// bar — and that is what a phone app should do, so the bar's translucent background reads as
+    /// part of the app rather than as a seam. What must not happen is the *strip's own controls*
+    /// landing up there: they would be unreachable under the bar. So the strip is placed below the
+    /// top inset, and the room the bar covers is painted in the strip's own colour, which makes the
+    /// bar look like the strip's upper margin.
     pub(super) fn ui_phone(&mut self, ui: &mut egui::Ui) {
         let settings_open = self.settings_host.lock().is_ok_and(|host| host.is_open());
         let full = ui.max_rect();
+        // How far the status bar reaches down over this window, and how far the gesture bar
+        // reaches up. Both come from Android (`crate::safe_area`), and both are zero on a phone
+        // that reports none, which leaves the layout as it was.
+        let (top_inset, bottom_inset) = crate::safe_area::phone_insets();
+        let top_inset = top_inset.min(full.height() * 0.25);
+        let bottom_inset = bottom_inset.min(full.height() * 0.25);
+
+        let strip_top = full.top() + top_inset;
         let bar_height = TAB_BAR_HEIGHT;
-        let page_rect = egui::Rect::from_min_max(
-            full.min,
-            egui::pos2(full.right(), full.bottom() - bar_height),
-        );
-        let bar = egui::Rect::from_min_size(
-            egui::pos2(full.left(), page_rect.bottom()),
-            egui::vec2(full.width(), bar_height),
+        let bar = egui::Rect::from_min_max(
+            egui::pos2(full.left(), full.bottom() - bottom_inset - bar_height),
+            egui::pos2(full.right(), full.bottom() - bottom_inset),
         );
 
-        ui.painter().rect_filled(page_rect, 0.0, theme::background());
-        ui.painter().rect_filled(bar, 0.0, theme::chrome());
-        let mut page_ui = ui.new_child(egui::UiBuilder::new().max_rect(page_rect));
+        // The strip's colour under the status bar: the bar reads as the strip's upper margin.
+        let status_band = egui::Rect::from_min_max(full.min, egui::pos2(full.right(), strip_top));
+        // The gesture bar's room, in the bar's colour too.
+        let gesture_band = egui::Rect::from_min_max(
+            egui::pos2(full.left(), bar.bottom()),
+            egui::pos2(full.right(), full.bottom()),
+        );
+        let painter = ui.painter();
+        painter.rect_filled(status_band, 0.0, theme::chrome());
+        painter.rect_filled(gesture_band, 0.0, theme::chrome());
+        painter.rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(full.left(), strip_top),
+                egui::pos2(full.right(), bar.top()),
+            ),
+            0.0,
+            theme::background(),
+        );
+
+        let mut page_ui = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(
+            egui::pos2(full.left(), strip_top),
+            egui::pos2(full.right(), bar.top()),
+        )));
         match self.phone_page {
             PhonePage::Watchlist => self.phone_watchlist(&mut page_ui),
             PhonePage::Chart => self.phone_chart(&mut page_ui),
@@ -98,7 +125,7 @@ impl DegenViewApp {
         self.phone_tabs(&mut bar_ui);
 
         if settings_open {
-            self.phone_settings_sheet(ui, full);
+            self.phone_settings_sheet(ui, full, top_inset);
             // A tap anywhere off the sheet closes it, as the indicator picker closes.
             if ui.input(|input| input.pointer.any_click()) {
                 let at = ui.input(|input| input.pointer.interact_pos());
@@ -311,9 +338,14 @@ impl DegenViewApp {
     /// The Settings page, laid over the whole app as a sheet: the window's own page body, a
     /// scrim under it, and no close button — a tap off the sheet closes it, as the indicator
     /// picker closes. The tab bar stays visible under the scrim, dimmed rather than covered.
-    fn phone_settings_sheet(&mut self, ui: &mut egui::Ui, full: egui::Rect) {
+    fn phone_settings_sheet(&mut self, ui: &mut egui::Ui, full: egui::Rect, top_inset: f32) {
+        // Below the status bar: a sheet whose top edge slid under it would have its first row of
+        // controls where the bar is, and neither could be touched.
         let sheet = egui::Rect::from_min_max(
-            egui::pos2(full.left() + SHEET_MARGIN, full.top() + full.height() * SETTINGS_SHEET_TOP),
+            egui::pos2(
+                full.left() + SHEET_MARGIN,
+                full.top() + top_inset + full.height() * SETTINGS_SHEET_TOP,
+            ),
             egui::pos2(full.right() - SHEET_MARGIN, full.bottom() - SHEET_MARGIN),
         );
         self.sheet_rect = sheet;
