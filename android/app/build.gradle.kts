@@ -19,9 +19,13 @@ android {
         versionName = providers.gradleProperty("degenviewVersion").getOrElse("0.6.0")
 
         ndk {
-            // The two CPUs cargo builds for in the workflow. x86_64 is left out: it would double
-            // the build time to serve emulators, and a phone is what this is for.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // 64-bit ARM only, which is what Google Play has required of a new upload since 2019
+            // and what every phone that can run this app has. 32-bit ARM is left out because two
+            // places in the code assume a 64-bit target (a `1 << 40` constant and libc's
+            // `tm_gmtoff`, an `i64` only there), and patching them would be a fork of upstream
+            // code for an ABI nothing modern uses. x86_64 is left out too: it would double the
+            // build time to serve emulators, and a phone is what this is for.
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
