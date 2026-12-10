@@ -110,3 +110,60 @@ pub fn phone_insets() -> (f32, f32) {
 pub fn phone_insets() -> (f32, f32) {
     (0.0, 0.0)
 }
+
+/// The text the soft keyboard committed since the last call, or `None` when nothing was typed or
+/// the shell cannot be reached.
+///
+/// Called once a frame (`crate::app::input`), so the queue never grows unbounded while the app is
+/// in the background.
+#[cfg(target_os = "android")]
+pub fn take_typed() -> Option<String> {
+    call_shell_string(jni::jni_str!("takeTyped"))
+}
+
+/// Whether a backspace arrived since the last call.
+#[cfg(target_os = "android")]
+pub fn take_backspace() -> bool {
+    call_shell_boolean(jni::jni_str!("takeBackspace")).unwrap_or(false)
+}
+
+/// One `static` getter on `MainActivity` that answers a `String`, emptied by the call.
+#[cfg(target_os = "android")]
+fn call_shell_string(name: &jni::strings::JNIStr) -> Option<String> {
+    let app = crate::paths::android_app()?;
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+        let activity =
+            unsafe { jni::objects::JObject::from_raw(env, app.activity_as_ptr().cast()) };
+        let class = env.get_object_class(&activity)?;
+        let value = env.call_static_method(
+            &class,
+            name,
+            jni::jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?;
+        let object = value.l()?;
+        if object.as_raw().is_null() {
+            return Ok(None);
+        }
+        let text = unsafe { jni::objects::JString::from_raw(env, object.into_raw()) };
+        Ok(Some(text.try_to_string(env)?))
+    })
+    .ok()
+    .flatten()
+}
+
+/// One `static` getter on `MainActivity` that answers a `boolean`.
+#[cfg(target_os = "android")]
+fn call_shell_boolean(name: &jni::strings::JNIStr) -> Option<bool> {
+    let app = crate::paths::android_app()?;
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+        let activity =
+            unsafe { jni::objects::JObject::from_raw(env, app.activity_as_ptr().cast()) };
+        let class = env.get_object_class(&activity)?;
+        env.call_static_method(&class, name, jni::jni_sig!("()Z"), &[])
+            .and_then(|value| value.z())
+    })
+    .ok()
+}

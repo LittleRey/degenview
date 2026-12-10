@@ -5,6 +5,7 @@ mod alert;
 mod background;
 mod commands;
 mod financials;
+mod input;
 mod mcp;
 mod mobile;
 mod pine;
@@ -538,6 +539,9 @@ impl eframe::App for DegenViewApp {
         if let Some(insets) = crate::safe_area::insets() {
             raw_input.safe_area_insets = Some(insets);
         }
+        // A phone has no physical keys: what the soft keyboard composed is read from the shell and
+        // pushed as the IME events egui's fields take. A desktop adds nothing here.
+        raw_input.events.extend(input::typed_events());
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
