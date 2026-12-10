@@ -140,7 +140,7 @@ impl ChartWorkspace {
     /// The list filling the whole area: the phone's Watchlist tab. The desktop docks the same list
     /// to the window's right edge as a panel; a phone has no edge to dock to, so this draws the
     /// list itself and skips the panel and its `visible` flag (the tab is the thing showing).
-    pub(super) fn show_watchlist_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub(crate) fn show_watchlist_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         egui::Frame::new()
             .fill(crate::ui::theme::chrome())
             .inner_margin(egui::Margin::ZERO)

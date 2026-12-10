@@ -550,6 +550,9 @@ fn page_body(
     form_inputs: &FormInputs,
     actions: &mut Vec<SettingsAction>,
 ) {
+    // The body below was written against a local `page` it could re-borrow (`&mut page`), so the
+    // parameter is shadowed by one; the caller still sees everything drawn into the same `Ui`.
+    let mut page = page;
     let section = state.section;
     match section {
         SettingsSection::Appearance => {
@@ -743,7 +746,7 @@ fn page_body(
                 &mut page,
                 section,
                 tr!("Choose how DegenView delivers price alerts and check on background delivery."),
-                |ui| notifications_page(ui, input, &mut actions),
+                |ui| notifications_page(ui, input, &mut *actions),
             );
         }
         SettingsSection::Storage => {

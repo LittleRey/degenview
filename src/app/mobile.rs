@@ -74,35 +74,41 @@ impl DegenViewApp {
         if let Ok(mut host) = self.settings_host.lock() {
             host.set_open(page == PhonePage::Settings);
         }
-        egui::TopBottomPanel::bottom("phone-tabs")
-            .exact_height(TAB_BAR_HEIGHT + SAFE_AREA_BOTTOM)
-            .frame(
-                egui::Frame::new()
-                    .fill(theme::chrome())
-                    .inner_margin(egui::Margin::ZERO),
-            )
-            .show(ctx, |ui| self.phone_tabs(ui));
-
+        // The whole screen, split in two: the tabs at the bottom, the page above them. Both are
+        // panels of the root `Ui`, which eframe hands to `App::update`.
+        let full = ctx.content_rect();
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(theme::background())
                     .inner_margin(egui::Margin::ZERO),
             )
-            .show(ctx, |ui| match page {
-                PhonePage::Watchlist => self.phone_watchlist(ui),
-                PhonePage::Chart => self.phone_chart(ui),
-                PhonePage::Settings => self.phone_settings(ui),
+            .show(ctx, |ui| {
+                let page_rect = egui::Rect::from_min_max(
+                    full.min,
+                    egui::pos2(full.right(), full.bottom() - TAB_BAR_HEIGHT - SAFE_AREA_BOTTOM),
+                );
+                let mut page_ui = ui.new_child(egui::UiBuilder::new().max_rect(page_rect));
+                match page {
+                    PhonePage::Watchlist => self.phone_watchlist(&mut page_ui),
+                    PhonePage::Chart => self.phone_chart(&mut page_ui),
+                    PhonePage::Settings => self.phone_settings(&mut page_ui),
+                }
+                let bar = egui::Rect::from_min_size(
+                    egui::pos2(full.left(), page_rect.bottom()),
+                    egui::vec2(full.width(), TAB_BAR_HEIGHT + SAFE_AREA_BOTTOM),
+                );
+                let mut bar_ui = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+                self.phone_tabs(&mut bar_ui);
             });
     }
 
     /// The three tabs. A tap picks the page; the bar keeps its height whatever the page.
     fn phone_tabs(&mut self, ui: &mut egui::Ui) {
-        let bar = egui::Rect::from_min_size(
-            ui.max_rect().min,
-            egui::vec2(ui.available_width(), TAB_BAR_HEIGHT),
-        );
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+        // The room the bar was given, less the strip kept clear for the system's own bar.
+        let area = ui.max_rect();
+        let bar = egui::Rect::from_min_size(area.min, egui::vec2(area.width(), TAB_BAR_HEIGHT));
+        let child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
         let width = bar.width() / PhonePage::ALL.len() as f32;
         for (index, page) in PhonePage::ALL.into_iter().enumerate() {
             let cell = egui::Rect::from_min_size(
@@ -111,7 +117,7 @@ impl DegenViewApp {
             );
             let selected = self.phone_page == page;
             let response = child
-                .interact(cell, egui::Id::new(("phone-tab", index)), egui::Sense::click())
+                .interact(cell, egui::Id::unique(("phone-tab", index)), egui::Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let response =
                 crate::ui::accessibility::label_as(response, egui::Role::RadioButton, page.label());
@@ -130,11 +136,12 @@ impl DegenViewApp {
 
     /// The window the phone layout draws. There is one, so this is the focused one or, before
     /// anything has taken focus, the first.
-    fn phone_window(&self) -> Option<crate::model::tab::windows::WindowId> {
+    fn phone_window(&self) -> Option<crate::model::tab::windows::TabWindow> {
         self.tabs
             .windows()
             .focused_window()
             .or_else(|| self.tabs.windows().snapshot().first().map(|(window, _)| window.id))
+            .and_then(|id| self.tabs.windows().window(id))
     }
 
     /// Everything a tab's content needs; the same set a desktop window is handed.
