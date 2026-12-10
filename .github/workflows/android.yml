@@ -26,6 +26,10 @@ on:
       - "Cargo.lock"
       - "android/**"
       - ".github/workflows/android.yml"
+  # A fork that never opens a pull request still needs a way to see the compiler's answer, and a
+  # branch pushed to it is the only trigger left.
+  push:
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
